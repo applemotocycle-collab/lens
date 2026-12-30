@@ -63,6 +63,13 @@ button{cursor:pointer}
 .pbtns button{flex:1;border:0;border-radius:9px;padding:8px;font-weight:700;background:#dfe7e2}
 .pbtns .d{background:#f3dcd6;color:var(--red)}
 .pinfo{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;font-size:13.5px;line-height:1.6}
+.scrv{position:absolute;right:10px;top:52px;z-index:3;background:rgba(20,26,23,.85);border:1px solid #4a5a52;border-radius:12px;padding:6px;width:132px}
+.scrv canvas{display:block;width:120px;height:120px;border-radius:6px}
+.scrv div{color:#dfe8e3;font-size:12px;text-align:center;margin-top:4px;font-weight:700}
+.props.mini{padding:8px 12px;max-height:none}
+.props.mini h4{margin-bottom:0}
+.props.mini .pinfo{margin-top:6px;padding-top:6px}
+.props.mini .pinfo h5{display:none}
 .pop{position:absolute;right:10px;top:10px;z-index:20;background:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.4);width:260px}
 .pop h4{font-size:15px;margin-bottom:6px;color:var(--g)}
 .pop .chk{margin:8px 0}
@@ -150,6 +157,7 @@ button{cursor:pointer}
    <div class="note hidden" id="note"></div>
    <button class="noteMini hidden" id="noteMini">套件說明</button>
    <div class="info hidden" id="info"></div>
+   <div class="scrv hidden" id="scrv"><canvas id="scrc"></canvas><div id="scrt"></div></div>
    <div class="props hidden" id="props"></div>
    <div class="pop hidden" id="setPop">
     <button class="x" id="setClose" style="float:right;border:0;background:#dfe7e2;border-radius:8px;padding:3px 10px;font-weight:700">關閉</button>
@@ -196,6 +204,7 @@ button{cursor:pointer}
   <li>「法線與角度」：在雷射筆光線的反射、折射處畫出法線，標示入射角、反射角、折射角。</li>
   <li>「延長線與像」：畫出虛像延長線，自動標示箭頭物體或蠟燭的像，並判斷實像或虛像、正立或倒立、放大或縮小。</li>
   <li>「光速」：光點依 v = c ÷ n 的快慢沿光路移動。</li>
+  <li>屏幕：形成實像時會自動移到成像位置；手動拖曳屏幕會關閉自動移動，可觀察像變模糊。右上角小窗顯示屏幕上看到的畫面。</li>
  </ul>
  <h3>對應課程概念</h3>
  <table>
@@ -364,8 +373,8 @@ T.aperture={name:'有孔擋板',cat:'block',desc:'中央有小孔，可做針孔
  box:o=>({x0:-5,x1:5,y0:-o.L*CM/2,y1:o.L*CM/2}),
  surf:o=>{const h=o.L*CM/2,g=Math.min(o.hole*CM/2,h-2);return [{t:'seg',a:L2W(o,0,-h),b:L2W(o,0,-g),kind:'absorb',o},{t:'seg',a:L2W(o,0,g),b:L2W(o,0,h),kind:'absorb',o}]},
  draw:(c,o)=>local(c,o,()=>{const h=o.L*CM/2,g=Math.min(o.hole*CM/2,h-2);c.fillStyle='#9a8466';c.fillRect(-3,-h,6,h-g);c.fillRect(-3,g,6,h-g);c.strokeStyle='rgba(255,255,255,.6)';c.lineWidth=1;c.beginPath();c.arc(0,0,Math.max(g,3)+3,0,7);c.stroke()})};
-T.screen={name:'屏幕',cat:'block',desc:'白色屏幕，承接光點、影子與實像',def:{L:16},
- params:[{k:'L',label:'長度',min:2,max:40,step:0.5,unit:'cm'}],
+T.screen={name:'屏幕',cat:'block',desc:'白色屏幕，承接光點、影子與實像',def:{L:16,auto:true},
+ params:[{k:'L',label:'長度',min:2,max:40,step:0.5,unit:'cm'},{k:'auto',label:'自動移到成像位置',type:'check'}],
  box:o=>({x0:-5,x1:5,y0:-o.L*CM/2,y1:o.L*CM/2}),
  surf:o=>{const h=o.L*CM/2;return [{t:'seg',a:L2W(o,0,-h),b:L2W(o,0,h),kind:'screen',o}]},
  draw:(c,o)=>local(c,o,()=>{const h=o.L*CM/2;c.fillStyle='#e9ece6';c.fillRect(-3,-h,6,2*h)})};
@@ -579,7 +588,7 @@ function drawImageArrow(im,s,src){
  ctx.setLineDash([]);ctx.font='bold '+(13/s)+'px sans-serif';ctx.textAlign='center';const t=im.real?'實像':'虛像',q=im.tip;const w=ctx.measureText(t).width;ctx.fillStyle='rgba(20,26,23,.75)';ctx.fillRect(q.x+10/s,q.y-22/s,w+8/s,18/s);ctx.fillStyle='#ffd0a8';ctx.fillText(t,q.x+14/s+w/2,q.y-8/s);
  ctx.restore();
 }
-let lastInfo='';
+let lastInfo='',pMini=false,lastPinfo='';
 let rayMode=true;const TC={key:null};
 function updateToolbar(){
  if(!rayMode)return;
@@ -593,19 +602,54 @@ function updateToolbar(){
   b.style.marginLeft='';if(vis[id]&&first){b.style.marginLeft='auto';first=false}}
  $('btnSet').style.marginLeft=first?'auto':'';
 }
+let AK='';
+function autoScreens(){
+ const scr=objs.filter(o=>o.type==='screen'&&o.auto);if(!scr.length){AK='';return}
+ const key=JSON.stringify(objs.filter(o=>!(o.type==='screen'&&o.auto)))+S.three;if(key===AK)return;AK=key;
+ const surfs=[];objs.forEach(o=>{if(T[o.type].surf&&!(o.type==='screen'&&o.auto))surfs.push(...T[o.type].surf(o))});
+ let im=null,el=null;
+ for(const o of objs){if(o.type!=='candle'&&o.type!=='arrow')continue;const r=arrowImage(o,surfs);if(r&&!r.none&&r.real&&r.base&&r.elems.length===1&&(r.elems[0].type==='tconvex'||r.elems[0].type==='kconvex')&&len(sub(r.base,V(o.x,o.y)))<4000){im=r;el=r.elems[0];break}}
+ if(!im)return;
+ const m=mul(add(im.tip,im.base),0.5);scr.forEach(s=>{s.x=m.x;s.y=m.y;s.angle=el.angle});
+}
+function drawScreenView(images){
+ const box=$('scrv'),sc=objs.find(o=>o.type==='screen'),src=objs.find(o=>(o.type==='candle'||o.type==='arrow')&&images&&images[o.id]&&images[o.id].elems.length===1);
+ if(!sc||!src){box.classList.add('hidden');return}
+ const im=images[src.id],el=im.elems[0],cv2=$('scrc'),dp=window.devicePixelRatio||1,W=120,H=120;
+ if(cv2.width!==W*dp){cv2.width=W*dp;cv2.height=H*dp}
+ const g=cv2.getContext('2d');g.setTransform(dp,0,0,dp,0,0);g.fillStyle='#0d100e';g.fillRect(0,0,W,H);
+ const L=sc.L*CM,k=(H-12)/L;g.fillStyle='#e9ece6';g.fillRect(W/2-Math.min(50,L*k*0.42),6,2*Math.min(50,L*k*0.42),H-12);
+ let msg='沒有成像';
+ if(im&&!im.none&&im.real&&im.base){
+  const Vv=V(el.x,el.y),sv=frame(sc).v,S0=V(sc.x,sc.y),A=(el.A||10)*CM;
+  const hit=P=>{const d=sub(P,Vv),den=cross(d,sv);if(Math.abs(den)<1e-9)return null;const w0=sub(S0,Vv),t=cross(w0,sv)/den,w=cross(w0,d)/den;return t>0?{w,b:A/2*Math.abs(1-t)}:null};
+  const ht=hit(im.tip),hb=hit(im.base);
+  if(ht&&hb){
+   const Hc=src.h*CM;const k2=46/Hc;const len2=(ht.w-hb.w)*k2,blur=(ht.b+hb.b)/2*k2,sc2=Math.abs(len2)/Hc;
+   g.save();g.beginPath();g.rect(W/2-50,6,100,H-12);g.clip();
+   const ring=blur<0.8?[[0,0]]:(()=>{const a=[[0,0]];for(const r of [blur*0.5,blur])for(let i=0;i<12;i++)a.push([r*Math.cos(i*Math.PI/6),r*Math.sin(i*Math.PI/6)]);return a})();
+   ring.forEach(([dx,dy])=>{g.save();g.globalAlpha=ring.length>1?2.2/ring.length:1;g.translate(W/2+dx,H/2-len2/2+dy);if(len2>0)g.rotate(Math.PI);g.scale(sc2,sc2);
+    if(src.type==='candle')candleShape(g,Hc,1,false);else{g.strokeStyle='#e06c4f';g.fillStyle='#e06c4f';g.lineWidth=6;g.beginPath();g.moveTo(0,0);g.lineTo(0,-Hc+12);g.stroke();g.beginPath();g.moveTo(0,-Hc-2);g.lineTo(9,-Hc+14);g.lineTo(-9,-Hc+14);g.closePath();g.fill()}
+    g.restore()});
+   g.restore();msg=blur<1.5?'清楚的實像':'模糊，移動屏幕對焦';
+  }
+ }else if(im&&!im.none&&!im.real)msg='虛像，屏幕接不到';
+ $('scrt').textContent=msg;box.classList.remove('hidden');
+}
 function render(){
  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#1d2320';ctx.fillRect(0,0,W,H);
  if(S.grid)drawGrid();
  const s=view.s;
  ctx.setTransform(DPR*s,0,0,DPR*s,DPR*(W/2-view.cx*s),DPR*(H/2-view.cy*s));
  const VR=(()=>{const a=toWorld(V(-20,-20)),b=toWorld(V(W+20,H+20));return {x0:a.x,y0:a.y,x1:b.x,y1:b.y}})();
+ autoScreens();
  const surfs=surfaces();
  if(S.axis)objs.forEach(o=>drawAxisFoci(o,s));
  // trace
  const ck=JSON.stringify(objs)+S.partial+S.three+S.img+S.ext;let all,images;
  if(TC.key===ck){all=TC.all;images=TC.images}else{all=[];
  objs.forEach(o=>{const t=T[o.type];if(!t.emit)return;const em=t.emit(o);em.forEach((r,ix)=>{r.src=o;r.idx=ix;r.cnt=em.length;trace(r,surfs,S.partial).forEach(x=>all.push(x))})});
- images={};if(S.img||S.ext)objs.forEach(o=>{if(o.type==='arrow'||o.type==='candle')images[o.id]=arrowImage(o,surfs)});TC.key=ck;TC.all=all;TC.images=images}
+ images={};if(S.img||S.ext||objs.some(o=>o.type==='screen'))objs.forEach(o=>{if(o.type==='arrow'||o.type==='candle')images[o.id]=arrowImage(o,surfs)});TC.key=ck;TC.all=all;TC.images=images}
  // eyes lit
  const lit={};all.forEach(r=>{if(r.end&&r.end.kind==='eye')lit[r.end.o.id]=1});
  objs.forEach(o=>T[o.type].draw(ctx,o,lit[o.id]));
@@ -669,10 +713,11 @@ function render(){
  const isO=o=>o&&(o.type==='arrow'||o.type==='candle');let ao=null;if(isO(sel))ao=sel;else ao=objs.find(o=>isO(o)&&images[o.id]);
  const html=ao&&S.img?imageInfo(ao,images[ao.id]):'';
  if(isO(sel)){const pi=$('pinfo');if(pi&&pi.innerHTML!==html)pi.innerHTML=html;$('info').classList.add('hidden')}
- else if(!sel&&html){if(html!==lastInfo)$('info').innerHTML=html;$('info').classList.remove('hidden')}
+ else if(!sel&&html){if($('info').innerHTML!==html)$('info').innerHTML=html;$('info').classList.remove('hidden')}
  else $('info').classList.add('hidden');
  lastInfo=html;
  updateToolbar();
+ drawScreenView(images);
 }
 
 /* ---------- picking & interaction ---------- */
@@ -694,7 +739,7 @@ cv.addEventListener('pointermove',e=>{
  if(!ptrs.has(e.pointerId)||!drag)return;const sp=evp(e);ptrs.set(e.pointerId,sp);
  if(drag.mode==='pinch'){if(ptrs.size<2)return;const [a,b]=[...ptrs.values()],m=V((a.x+b.x)/2,(a.y+b.y)/2);view.s=clamp(drag.s0*len(sub(a,b))/drag.d0,.08,5);view.cx=drag.w0.x-(m.x-W/2)/view.s;view.cy=drag.w0.y-(m.y-H/2)/view.s;req();return}
  const wp=toWorld(sp);
- if(drag.mode==='move'&&sel){let p=add(wp,drag.off);if(S.snap){p=V(Math.round(p.x/10)*10,Math.round(p.y/10)*10)}sel.x=p.x;sel.y=p.y;req()}
+ if(drag.mode==='move'&&sel){if(sel.type==='screen'&&sel.auto){sel.auto=false;buildProps()}let p=add(wp,drag.off);if(S.snap){p=V(Math.round(p.x/10)*10,Math.round(p.y/10)*10)}sel.x=p.x;sel.y=p.y;req()}
  else if(drag.mode==='rot'&&sel){const a=Math.atan2(wp.y-sel.y,wp.x-sel.x)/D2R;sel.angle=Math.round(a);syncAngle();req()}
  else if(drag.mode==='pan'){if(len(sub(sp,drag.sp0))>4)drag.moved=true;view.cx=drag.c0.x-(sp.x-drag.sp0.x)/view.s;view.cy=drag.c0.y-(sp.y-drag.sp0.y)/view.s;req()}
 });
@@ -733,7 +778,8 @@ function syncAngle(){const r=$('pAng'),l=$('pAngV');if(r&&sel){r.value=dispAngle
 function select(o){sel=o;buildProps();req()}
 function buildProps(){
  const P=$('props');if(!sel){P.classList.add('hidden');P.innerHTML='';return}
- const t=T[sel.type];
+ const t=T[sel.type];P.classList.toggle('mini',pMini);
+ if(pMini){P.innerHTML='<button class="x" id="pClose">展開</button><h4>'+t.name+'</h4>'+(sel.type==='arrow'||sel.type==='candle'?'<div class="pinfo" id="pinfo"></div>':'');P.classList.remove('hidden');$('pClose').onclick=()=>{pMini=false;buildProps();req()};lastPinfo='';req();return}
  let h='<button class="x" id="pClose">收合</button><h4>'+t.name+'</h4>';
  h+='<div class="prow"><div class="pl"><span>旋轉角度（逆時針為正）</span><b id="pAngV">'+dispAngle(sel)+'°</b></div><input type="range" id="pAng" min="-180" max="180" step="1" value="'+dispAngle(sel)+'"></div>';
  t.params.forEach((p,i)=>{
@@ -744,7 +790,7 @@ function buildProps(){
  h+='<div class="pbtns"><button id="pDup">複製</button><button class="d" id="pDel">刪除</button></div>';
  if(sel.type==='arrow'||sel.type==='candle')h+='<div class="pinfo" id="pinfo"></div>';
  P.innerHTML=h;P.classList.remove('hidden');
- $('pClose').onclick=()=>select(null);
+ $('pClose').onclick=()=>{pMini=true;buildProps();req()};
  $('pAng').oninput=e=>{sel.angle=-Number(e.target.value);$('pAngV').textContent=e.target.value+'°';req()};
  P.querySelectorAll('[data-i]').forEach(el=>{const p=t.params[+el.dataset.i];const fn=()=>{
    if(p.type==='check')sel[p.k]=el.checked;else if(p.type==='select')sel[p.k]=el.value;else{sel[p.k]=Number(el.value);$('pv'+el.dataset.i).textContent=pval(p,sel[p.k]);}
@@ -805,6 +851,8 @@ const PRESETS=[
   note:['光沿半徑射入半圓磚，到達平面時由玻璃射向空氣。入射角小於臨界角（約 41.8°）時，光可以折射出去；大於臨界角時，光全部反射回玻璃，稱為全反射。','光纖就是利用全反射傳遞訊號。移動雷射筆並保持光線對準圓心，找出開始全反射的角度。']},
  {g:'透鏡',name:'凸透鏡：三道光線成像',ext:true,build:()=>[mk('candle',-20,0,0,{h:4}),mk('tconvex',0,0,0,{A:14,f:8}),mk('screen',13.33,0,0,{L:12})],
   note:['平行主軸的光折射後通過焦點；通過透鏡中心的光直線前進；通過焦點的光折射後平行主軸。三條光線交於一點，就是燭焰的像。','把蠟燭移到焦點內，三條光線還會相交嗎？延長線（虛線）交在哪裡？']},
+ {g:'透鏡',name:'凹透鏡：三道光線成像',ext:true,build:()=>[mk('candle',-15,0,0,{h:4}),mk('tconcave',0,0,0,{A:14,f:10})],
+  note:['平行主軸的光折射後發散，延長線通過入射側的焦點；通過透鏡中心的光直線前進；射向另一側焦點的光折射後平行主軸。三條折射光的延長線交於一點，形成正立、縮小的虛像。','移動蠟燭，虛像的位置與大小如何改變？虛像能用屏幕承接嗎？']},
  {g:'透鏡',name:'凸透鏡會聚光線',build:()=>[mk('flash',-16,0,0,{w:8,n:11}),mk('tconvex',0,0,0,{A:12,f:10})],
   note:['平行主軸的光線經凸透鏡折射後，會聚於另一側的焦點 F。凸透鏡中央厚、邊緣薄，是會聚透鏡。','調整焦距 f，觀察會聚點的位置。焦距越短，透鏡的會聚能力越強。']},
  {g:'透鏡',name:'凹透鏡發散光線',ext:true,build:()=>[mk('flash',-16,0,0,{w:8,n:11}),mk('tconcave',0,0,0,{A:12,f:10})],
